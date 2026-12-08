@@ -98,7 +98,10 @@ impl FtpConnection {
         let context = || Msg::new("remote.list").with("path", path);
         let mut listed = Vec::new();
         if self.features.mlst {
-            let lines = ftp.mlsd(Some(path)).map_err(|e| ftp_err(context(), e))?;
+            // MLSD names no folder either: Pure-FTPd takes the name as a
+            // pattern, and `[16Bit]` in it then matches nothing.
+            ftp.cwd(path).map_err(|e| ftp_err(context(), e))?;
+            let lines = ftp.mlsd(None).map_err(|e| ftp_err(context(), e))?;
             for line in lines.iter().filter(|l| !l.trim().is_empty()) {
                 let entry = parse_mlsx(line).ok_or_else(|| listing_err(path, line))?;
                 if !entry.is_parent_or_self {
@@ -129,7 +132,8 @@ impl FtpConnection {
     /// A folder's entries from LIST, `.` and `..` left out.
     fn list_lines(&self, ftp: &mut RustlsFtpStream, path: &str) -> Result<Vec<Listed>> {
         let context = || Msg::new("remote.list").with("path", path);
-        // LIST names no folder, so that spaces and leading dashes in it cannot be misread.
+        // LIST names no folder, so that spaces, leading dashes and pattern
+        // characters (`*`, `?`, `[`) in it cannot be misread.
         ftp.cwd(path).map_err(|e| ftp_err(context(), e))?;
         // `-a` shows hidden files on most servers; one that takes it for a name refuses it.
         let lines = match ftp.list(Some("-a")) {
