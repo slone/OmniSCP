@@ -1,19 +1,25 @@
 //! Live tests against real FTP servers; ignored by default. Two servers cover
 //! what varies most: vsftpd only lists with `LIST` and serves FTPS with a
 //! self-signed certificate, ProFTPD lists with MLSD and sets dates with MFMT.
+//! Pure-FTPd, not run by CI, takes a name given to LIST as a pattern.
 //!
 //!   cd tests/ftp-server
 //!   docker build -t omniscp-ftp-vsftpd -f Dockerfile.vsftpd .
 //!   docker build -t omniscp-ftp-proftpd -f Dockerfile.proftpd .
+//!   docker build -t omniscp-ftp-pureftpd -f Dockerfile.pureftpd .
 //!   docker run -d --init --name omniscp-ftp-vsftpd -p 2121:21 -p 2990:990 -p 30000-30009:30000-30009 omniscp-ftp-vsftpd
 //!   docker run -d --init --name omniscp-ftp-proftpd -p 2131:21 -p 30010-30019:30010-30019 omniscp-ftp-proftpd
+//!   docker run -d --init --cap-add DAC_READ_SEARCH --cap-add SYS_NICE --name omniscp-ftp-pureftpd \
+//!     -p 2141:21 -p 30020-30029:30020-30029 omniscp-ftp-pureftpd
 //!
-//! (`--init`: vsftpd, as the container's first process, dies with a session that crashes.)
+//! (`--init`: vsftpd, as the container's first process, dies with a session that crashes.
+//! Pure-FTPd will not start without the two capabilities.)
 //!
 //! Then, for each setup:
 //!
 //!   OMNISCP_TEST_PROTOCOL=ftp  OMNISCP_TEST_PORT=2131 OMNISCP_TEST_CONTAINER=omniscp-ftp-proftpd ...
 //!   OMNISCP_TEST_PROTOCOL=ftp  OMNISCP_TEST_PORT=2121 OMNISCP_TEST_CONTAINER=omniscp-ftp-vsftpd ...
+//!   OMNISCP_TEST_PROTOCOL=ftp  OMNISCP_TEST_PORT=2141 OMNISCP_TEST_CONTAINER=omniscp-ftp-pureftpd ...
 //!   OMNISCP_TEST_PROTOCOL=ftps OMNISCP_TEST_PORT=2121 OMNISCP_TEST_CONTAINER=omniscp-ftp-vsftpd ...
 //!   OMNISCP_TEST_PROTOCOL=ftps OMNISCP_TEST_PORT=2990 OMNISCP_TEST_IMPLICIT=1 OMNISCP_TEST_CONTAINER=omniscp-ftp-vsftpd ...
 //!
@@ -220,13 +226,13 @@ fn listings_show_hidden_files_links_and_odd_names() {
     let conn = connect(&tmp);
     let base = fresh_remote_dir(conn.as_ref(), "list");
     in_container(&format!(
-        "cd ~{base} && mkdir 'a dir' && echo x > .hidden && echo y > '-dash' && echo z > 'two  spaces' \
+        "cd ~{base} && mkdir 'a dir' 'FLAC[16Bit]' && echo w > 'FLAC[16Bit]/01.flac' && echo x > .hidden && echo y > '-dash' && echo z > 'two  spaces' \
          && ln -s 'a dir' dirlink && ln -s .hidden filelink && touch -d @1600000000 .hidden"
     ));
 
     let entries = conn.list_dir(&base).unwrap();
     let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
-    assert_eq!(names, ["a dir", "dirlink", "-dash", ".hidden", "filelink", "two  spaces"]);
+    assert_eq!(names, ["a dir", "dirlink", "FLAC[16Bit]", "-dash", ".hidden", "filelink", "two  spaces"]);
     let find = |name: &str| entries.iter().find(|e| e.name == name).unwrap();
     assert!(find("dirlink").is_symlink && find("dirlink").is_dir);
     assert!(find("filelink").is_symlink && !find("filelink").is_dir);
@@ -234,6 +240,9 @@ fn listings_show_hidden_files_links_and_odd_names() {
     let hidden = find(".hidden");
     assert_eq!(conn.exact_modified(&hidden.path.to_string_lossy(), hidden.modified), Some(1_600_000_000));
     assert_eq!(conn.list_dir(&format!("{base}/dirlink")).unwrap().len(), 0);
+    // Some servers take a listed folder's name as a pattern, where `[16Bit]` matches nothing.
+    let flac = conn.list_dir(&format!("{base}/FLAC[16Bit]")).unwrap();
+    assert_eq!(flac.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["01.flac"]);
 
     // A link to a folder is removed as a link, never followed.
     conn.delete(&format!("{base}/dirlink")).unwrap();

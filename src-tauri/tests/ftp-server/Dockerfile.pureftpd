@@ -1,0 +1,8 @@
+# Pure-FTPd: MLSD, and listing commands that take a name as a pattern. See tests/ftp_live.rs.
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends pure-ftpd \
+    && useradd -m -s /bin/sh test && echo 'test:test' | chpasswd \
+    && chown root:root /home/test && mkdir /home/test/upload && chown test:test /home/test/upload
+EXPOSE 21 30020-30029
+# Unix accounts, each shut in its home, no anonymous login, passive ports published as-is.
+CMD ["pure-ftpd", "-l", "unix", "-A", "-E", "-p", "30020:30029", "-P", "127.0.0.1"]
