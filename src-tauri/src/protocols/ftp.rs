@@ -632,8 +632,9 @@ fn parse_mlsx(line: &str) -> Option<Listed> {
         size: facts.get("size").and_then(|s| s.parse().ok()).unwrap_or(0),
         modified: facts.get("modify").and_then(|t| parse_ftp_time(t)),
         mode: facts.get("unix.mode").and_then(|m| u32::from_str_radix(m, 8).ok()).map(|m| m & 0o7777),
-        owner: facts.get("unix.ownername").or(facts.get("unix.owner")).map(|s| s.to_string()),
-        group: facts.get("unix.groupname").or(facts.get("unix.group")).map(|s| s.to_string()),
+        // Pure-FTPd gives only numbers, as `unix.uid` and `unix.gid`.
+        owner: ["unix.ownername", "unix.owner", "unix.uid"].iter().find_map(|k| facts.get(*k)).map(|s| s.to_string()),
+        group: ["unix.groupname", "unix.group", "unix.gid"].iter().find_map(|k| facts.get(*k)).map(|s| s.to_string()),
         link_target,
         is_parent_or_self: matches!(kind.as_str(), "cdir" | "pdir"),
     })
@@ -968,6 +969,10 @@ mod tests {
         let dir = parse_mlsx("Type=dir;Modify=20261105163703;UNIX.ownername=www-data; sub").unwrap();
         assert!(dir.is_dir);
         assert_eq!(dir.owner.as_deref(), Some("www-data"));
+
+        // Pure-FTPd.
+        let numbers = parse_mlsx("type=file;size=2;UNIX.mode=0644;UNIX.uid=1000;UNIX.gid=100;unique=3fg20727b8; 01.flac").unwrap();
+        assert_eq!((numbers.owner.as_deref(), numbers.group.as_deref()), (Some("1000"), Some("100")));
 
         assert!(parse_mlsx("type=cdir;modify=20261105163703; .").unwrap().is_parent_or_self);
         assert!(parse_mlsx("type=pdir; ..").unwrap().is_parent_or_self);
