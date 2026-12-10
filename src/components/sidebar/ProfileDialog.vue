@@ -243,7 +243,12 @@ watch([host, port, protocol, implicitTls, username, authType, keyPath, secret, r
 </script>
 
 <template>
-  <BaseDialog :title="isEditing ? t.profile.editTitle : t.profile.newTitle" :width="420" @cancel="emit('cancel')">
+  <BaseDialog
+    :title="isEditing ? t.profile.editTitle : t.profile.newTitle"
+    :width="420"
+    persistent
+    @cancel="emit('cancel')"
+  >
     <form class="profile-form" @submit.prevent="onSave">
       <div class="form-group">
         <label class="form-label" :for="fieldId('name')">{{ t.profile.name }}</label>
