@@ -89,6 +89,7 @@ onUnmounted(() => stopListening?.());
         :error="localStore.error"
         :can-go-forward="localStore.canGoForward"
         :drop-highlight="dropTarget === 'local'"
+        :can-transfer="connectionStore.connected"
         @navigate="localStore.navigateTo"
         @navigate-up="localStore.navigateUp"
         @back="localStore.goBack"
@@ -129,6 +130,7 @@ onUnmounted(() => stopListening?.());
           :error="connectionStore.error"
           :can-go-forward="connectionStore.canGoForward"
           :drop-highlight="dropTarget === 'remote'"
+          can-transfer
           @navigate="connectionStore.navigateTo"
           @navigate-up="connectionStore.navigateUp"
           @back="connectionStore.goBack"
