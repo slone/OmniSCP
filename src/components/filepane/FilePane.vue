@@ -49,7 +49,8 @@ function saveWidths() {
 </script>
 
 <script setup lang="ts">
-import { ref, watch, computed, nextTick, useId } from 'vue';
+import { ref, watch, computed, nextTick, useId, onBeforeUnmount } from 'vue';
+import { Menu, MenuItem } from '@tauri-apps/api/menu';
 import type { FileEntry, PaneSide } from '../../types';
 import { formatDate, formatSize } from '../../utils/format';
 import { useSettingsStore } from '../../stores/settings';
@@ -389,6 +390,52 @@ function onRowMouseDown(e: MouseEvent, file: FileEntry) {
   );
 }
 
+/// The right-click menu, built once per pane and closed with it.
+let contextMenu: Promise<{ menu: Menu; mkdir: MenuItem; remove: MenuItem }> | null = null;
+
+function buildContextMenu() {
+  contextMenu ??= (async () => {
+    const mkdir = await MenuItem.new({ text: t.panes.newFolder, action: () => emit('mkdir') });
+    const remove = await MenuItem.new({ text: t.panes.delete, action: () => emit('delete') });
+    return { menu: await Menu.new({ items: [mkdir, remove] }), mkdir, remove };
+  })();
+  return contextMenu;
+}
+
+onBeforeUnmount(() => {
+  contextMenu?.then(({ menu }) => menu.close()).catch(() => {});
+});
+
+/// Set by the press that opens the menu with the mouse; the menu key and Shift+F10 open it without one.
+let pressedForMenu = false;
+
+function onListMouseDown(e: MouseEvent) {
+  // Ctrl+click is the right-click of a one-button mouse on macOS.
+  pressedForMenu = e.button === 2 || (e.button === 0 && e.ctrlKey);
+}
+
+/// A right-click on a row acts on the selection when the row is part of it,
+/// otherwise on that row alone; on empty space, on nothing. From the
+/// keyboard, the menu acts on the selection.
+async function onContextMenu(e: MouseEvent, file?: FileEntry) {
+  (e.currentTarget as HTMLElement).closest<HTMLElement>('.file-list-container')?.focus();
+  const withMouse = pressedForMenu;
+  pressedForMenu = false;
+  let count = props.selected.length;
+  if (withMouse && !file) {
+    if (count > 0) emit('update:selected', []);
+    count = 0;
+  } else if (withMouse && file && !selectedSet.value.has(file.path)) {
+    emit('update:selected', [file.path]);
+    anchor.value = file.path;
+    cursor.value = file.path;
+    count = 1;
+  }
+  const { menu, mkdir, remove } = await buildContextMenu();
+  // The language may have changed since the menu was built.
+  await Promise.all([mkdir.setText(t.panes.newFolder), remove.setText(t.panes.delete), remove.setEnabled(count > 0)]);
+  await menu.popup();
+}
 </script>
 
 <template>
@@ -441,6 +488,8 @@ function onRowMouseDown(e: MouseEvent, file: FileEntry) {
       :aria-activedescendant="cursorIndex >= 0 ? rowId(cursorIndex) : undefined"
       @keydown="onListKeydown"
       @focus="emit('activate')"
+      @mousedown.capture="onListMouseDown"
+      @contextmenu.prevent="onContextMenu($event)"
     >
       <div v-if="props.loading" class="loading-indicator" role="status">{{ t.panes.loading }}</div>
       <table v-else ref="table" class="file-list" role="presentation" :style="tableStyle">
@@ -547,6 +596,7 @@ function onRowMouseDown(e: MouseEvent, file: FileEntry) {
             @mousedown="onRowMouseDown($event, file)"
             @click="onRowClick($event, file, index)"
             @dblclick="onDblClick(file)"
+            @contextmenu.prevent.stop="onContextMenu($event, file)"
           >
             <td class="col-name" role="gridcell">
               <EntryIcon class="file-icon" :entry="file" />
