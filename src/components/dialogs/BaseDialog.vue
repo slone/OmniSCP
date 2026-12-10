@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 
-withDefaults(defineProps<{ title: string; width?: number }>(), { width: 380 });
+/// `persistent`: a click outside leaves the dialog open, for forms whose typing would be lost.
+const props = withDefaults(defineProps<{ title: string; width?: number; persistent?: boolean }>(), {
+  width: 380,
+  persistent: false,
+});
 
 const emit = defineEmits<{ cancel: [] }>();
 
@@ -43,15 +47,32 @@ function onTab(e: KeyboardEvent) {
   }
 }
 
+/// A press inside the dialog released outside, as when selecting a field's text, is no click outside.
+let pressedOutside = false;
+
+function isOverlay(e: MouseEvent) {
+  return (e.target as HTMLElement).classList.contains('dialog-overlay');
+}
+
+function onOverlayPress(e: MouseEvent) {
+  pressedOutside = isOverlay(e);
+}
+
 function onOverlayClick(e: MouseEvent) {
-  if ((e.target as HTMLElement).classList.contains('dialog-overlay')) {
+  if (!props.persistent && pressedOutside && isOverlay(e)) {
     emit('cancel');
   }
 }
 </script>
 
 <template>
-  <div class="dialog-overlay" @click="onOverlayClick" @keydown.esc="emit('cancel')" @keydown.tab="onTab">
+  <div
+    class="dialog-overlay"
+    @mousedown="onOverlayPress"
+    @click="onOverlayClick"
+    @keydown.esc="emit('cancel')"
+    @keydown.tab="onTab"
+  >
     <div
       ref="panel"
       class="dialog-panel"
