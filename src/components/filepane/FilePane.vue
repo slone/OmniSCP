@@ -50,7 +50,7 @@ function saveWidths() {
 
 <script setup lang="ts">
 import { ref, watch, computed, nextTick, useId, onBeforeUnmount } from 'vue';
-import { Menu, MenuItem } from '@tauri-apps/api/menu';
+import { Menu, MenuItem, PredefinedMenuItem } from '@tauri-apps/api/menu';
 import type { FileEntry, PaneSide } from '../../types';
 import { formatDate, formatSize } from '../../utils/format';
 import { useSettingsStore } from '../../stores/settings';
@@ -72,6 +72,8 @@ const props = defineProps<{
   error?: string | null;
   /// Something dragged over this pane would land here.
   dropHighlight?: boolean;
+  /// A server is connected, for sending to or from it.
+  canTransfer?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -390,14 +392,46 @@ function onRowMouseDown(e: MouseEvent, file: FileEntry) {
   );
 }
 
+/// One entry of the right-click menu; `enabled` is given the entries it would act on.
+interface MenuAction {
+  text: () => string;
+  enabled: (entries: FileEntry[]) => boolean;
+  run: () => void;
+}
+
+const some = (entries: FileEntry[]) => entries.length > 0;
+const one = (entries: FileEntry[]) => entries.length === 1;
+
+/// In the toolbar's order; `null` separates groups.
+const menuActions: (MenuAction | null)[] = [
+  ...(props.side === 'remote'
+    ? [{ text: () => t.panes.edit, enabled: (e: FileEntry[]) => one(e) && !e[0].is_dir, run: () => emit('edit') }]
+    : []),
+  {
+    text: () => (props.side === 'local' ? t.panes.upload : t.panes.download),
+    enabled: (e) => props.canTransfer && some(e),
+    run: () => emit('transfer'),
+  },
+  { text: () => t.panes.move, enabled: (e) => props.canTransfer && some(e), run: () => emit('move') },
+  null,
+  { text: () => t.panes.newFolder, enabled: () => true, run: () => emit('mkdir') },
+  { text: () => t.panes.rename, enabled: one, run: () => emit('rename') },
+  { text: () => t.panes.delete, enabled: some, run: () => emit('delete') },
+  null,
+  { text: () => t.panes.properties, enabled: some, run: () => emit('properties') },
+  { text: () => t.panes.refresh, enabled: () => true, run: () => emit('refresh') },
+];
+
 /// The right-click menu, built once per pane and closed with it.
-let contextMenu: Promise<{ menu: Menu; mkdir: MenuItem; remove: MenuItem }> | null = null;
+let contextMenu: Promise<{ menu: Menu; items: (MenuItem | null)[] }> | null = null;
 
 function buildContextMenu() {
   contextMenu ??= (async () => {
-    const mkdir = await MenuItem.new({ text: t.panes.newFolder, action: () => emit('mkdir') });
-    const remove = await MenuItem.new({ text: t.panes.delete, action: () => emit('delete') });
-    return { menu: await Menu.new({ items: [mkdir, remove] }), mkdir, remove };
+    const items = await Promise.all(
+      menuActions.map((a) => (a ? MenuItem.new({ text: a.text(), action: a.run }) : null)),
+    );
+    const shown = await Promise.all(items.map((i) => i ?? PredefinedMenuItem.new({ item: 'Separator' })));
+    return { menu: await Menu.new({ items: shown }), items };
   })();
   return contextMenu;
 }
@@ -421,19 +455,24 @@ async function onContextMenu(e: MouseEvent, file?: FileEntry) {
   (e.currentTarget as HTMLElement).closest<HTMLElement>('.file-list-container')?.focus();
   const withMouse = pressedForMenu;
   pressedForMenu = false;
-  let count = props.selected.length;
+  let entries = props.files.filter((f) => selectedSet.value.has(f.path));
   if (withMouse && !file) {
-    if (count > 0) emit('update:selected', []);
-    count = 0;
+    if (entries.length > 0) emit('update:selected', []);
+    entries = [];
   } else if (withMouse && file && !selectedSet.value.has(file.path)) {
     emit('update:selected', [file.path]);
     anchor.value = file.path;
     cursor.value = file.path;
-    count = 1;
+    entries = [file];
   }
-  const { menu, mkdir, remove } = await buildContextMenu();
+  const { menu, items } = await buildContextMenu();
   // The language may have changed since the menu was built.
-  await Promise.all([mkdir.setText(t.panes.newFolder), remove.setText(t.panes.delete), remove.setEnabled(count > 0)]);
+  await Promise.all(
+    menuActions.flatMap((a, i) => {
+      const item = items[i];
+      return a && item ? [item.setText(a.text()), item.setEnabled(a.enabled(entries))] : [];
+    }),
+  );
   await menu.popup();
 }
 </script>

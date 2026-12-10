@@ -188,6 +188,12 @@ const fr = {
   panes: {
     newFolder: 'Nouveau dossier…',
     delete: 'Supprimer…',
+    edit: 'Éditer',
+    upload: 'Envoyer vers le serveur',
+    download: 'Télécharger',
+    move: 'Déplacer…',
+    rename: 'Renommer…',
+    properties: 'Propriétés…',
     local: 'Local',
     remote: 'Distant',
     hidden: (n: number) => `${num(n)} ${plural(n, 'masqué', 'masqués')}`,

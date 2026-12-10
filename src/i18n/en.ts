@@ -188,6 +188,12 @@ const en: typeof fr = {
   panes: {
     newFolder: 'New folder…',
     delete: 'Delete…',
+    edit: 'Edit',
+    upload: 'Upload to the server',
+    download: 'Download',
+    move: 'Move…',
+    rename: 'Rename…',
+    properties: 'Properties…',
     local: 'Local',
     remote: 'Remote',
     hidden: (n: number) => `${num(n)} hidden`,
