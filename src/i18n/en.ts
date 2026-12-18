@@ -59,6 +59,16 @@ const en: typeof fr = {
     keychainLog: 'Keychain',
     keychainMissing: 'Missing',
     noSavedPassword: (name: string) => `No saved password found for “${name}”`,
+    switchTitle: 'Switch connection',
+    switchText: (current: string, next: string) =>
+      `You are connected to “${current}”. To connect to “${next}”, the current session must be closed.`,
+    switchTransfers: (n: number) =>
+      `${plural(n, 'The running transfer will be cancelled', `The ${num(n)} running transfers will be cancelled`)}.`,
+    switchEdits: (n: number) =>
+      `${plural(n, 'The file open for editing will no longer be sent', `The ${num(n)} files open for editing will no longer be sent`)} to the server.`,
+    switchKeep: 'Keep current connection',
+    switchConfirm: 'Disconnect from the current session to continue',
+    switchKept: 'Current connection kept',
   },
 
   statusBar: {
@@ -428,6 +438,7 @@ const en: typeof fr = {
     renameGroupOf: (name: string) => `Rename group “${name}”`,
     exportGroup: 'Export this group',
     exportGroupOf: (name: string) => `Export group “${name}”`,
+    connect: 'Connect',
     edit: 'Edit',
     editOf: (name: string) => `Edit “${name}”`,
     duplicate: 'Duplicate',
