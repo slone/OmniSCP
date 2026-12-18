@@ -59,6 +59,16 @@ const fr = {
     keychainLog: 'Trousseau',
     keychainMissing: 'Absent',
     noSavedPassword: (name: string) => `Aucun mot de passe enregistré trouvé pour « ${name} »`,
+    switchTitle: 'Changer de connexion',
+    switchText: (current: string, next: string) =>
+      `Vous êtes connecté à « ${current} ». Pour vous connecter à « ${next} », la session en cours doit être fermée.`,
+    switchTransfers: (n: number) =>
+      `${plural(n, 'Le transfert en cours sera annulé', `Les ${num(n)} transferts en cours seront annulés`)}.`,
+    switchEdits: (n: number) =>
+      `${plural(n, 'Le fichier ouvert pour modification ne sera plus envoyé', `Les ${num(n)} fichiers ouverts pour modification ne seront plus envoyés`)} au serveur.`,
+    switchKeep: 'Garder la connexion en cours',
+    switchConfirm: 'Se déconnecter de la session actuelle pour continuer',
+    switchKept: 'Connexion en cours conservée',
   },
 
   statusBar: {
@@ -435,6 +445,7 @@ const fr = {
     renameGroupOf: (name: string) => `Renommer le groupe « ${name} »`,
     exportGroup: 'Exporter ce groupe',
     exportGroupOf: (name: string) => `Exporter le groupe « ${name} »`,
+    connect: 'Se connecter',
     edit: 'Modifier',
     editOf: (name: string) => `Modifier « ${name} »`,
     duplicate: 'Dupliquer',

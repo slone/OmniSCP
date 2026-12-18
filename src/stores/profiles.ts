@@ -120,6 +120,14 @@ export const useProfilesStore = defineStore('profiles', () => {
     selectedId.value = id;
   }
 
+  /// Bumped to ask the toolbar, which owns the connection flow, to connect to the selection.
+  const connectRequest = ref(0);
+
+  function requestConnect(id: string) {
+    selectedId.value = id;
+    connectRequest.value++;
+  }
+
   /// Adds already-checked profiles (from an import), all saved at once.
   async function addProfiles(added: Profile[]) {
     if (added.length === 0) return;
@@ -170,5 +178,7 @@ export const useProfilesStore = defineStore('profiles', () => {
     saveProfile,
     deleteProfile,
     selectProfile,
+    connectRequest,
+    requestConnect,
   };
 });

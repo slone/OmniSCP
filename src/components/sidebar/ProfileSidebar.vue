@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
+import { Menu, MenuItem, PredefinedMenuItem } from '@tauri-apps/api/menu';
 import type { Profile } from '../../types';
 import { useProfilesStore } from '../../stores/profiles';
 import { useLogStore } from '../../stores/logs';
+import { useConnectionStore } from '../../stores/connection';
 import { errorMessage } from '../../utils/errors';
 import ProfileDialog from './ProfileDialog.vue';
 import ProfileExchangeDialog from './ProfileExchangeDialog.vue';
@@ -13,6 +15,7 @@ import InputDialog from '../dialogs/InputDialog.vue';
 import { t } from '../../i18n';
 
 const profileStore = useProfilesStore();
+const connectionStore = useConnectionStore();
 
 const showDialog = ref(false);
 const editingProfile = ref<Profile | undefined>(undefined);
@@ -137,6 +140,71 @@ function onSelectProfile(id: string) {
   profileStore.selectProfile(profileStore.selectedId === id ? null : id);
 }
 
+// --- Right-click menu ---
+/// The profile the open menu acts on.
+let menuProfile: Profile | null = null;
+
+interface MenuAction {
+  text: () => string;
+  enabled: () => boolean;
+  run: (profile: Profile) => void;
+}
+
+/// `null` separates groups.
+const menuActions: (MenuAction | null)[] = [
+  {
+    text: () => t.sidebar.connect,
+    enabled: () => !connectionStore.connecting && !(connectionStore.connected && connectionStore.profileId === menuProfile?.id),
+    run: (p) => profileStore.requestConnect(p.id),
+  },
+  null,
+  { text: () => t.sidebar.edit, enabled: () => true, run: openEditDialog },
+  { text: () => t.sidebar.duplicate, enabled: () => true, run: openDuplicateDialog },
+  null,
+  { text: () => t.sidebar.delete, enabled: () => true, run: onDeleteProfile },
+];
+
+/// Built once and closed with the sidebar.
+let contextMenu: Promise<{ menu: Menu; items: (MenuItem | null)[] }> | null = null;
+
+function buildContextMenu() {
+  contextMenu ??= (async () => {
+    const items = await Promise.all(
+      menuActions.map((a) =>
+        a
+          ? MenuItem.new({
+              text: a.text(),
+              action: () => {
+                if (menuProfile) a.run(menuProfile);
+              },
+            })
+          : null,
+      ),
+    );
+    const shown = await Promise.all(items.map((i) => i ?? PredefinedMenuItem.new({ item: 'Separator' })));
+    return { menu: await Menu.new({ items: shown }), items };
+  })();
+  return contextMenu;
+}
+
+onBeforeUnmount(() => {
+  contextMenu?.then(({ menu }) => menu.close()).catch(() => {});
+});
+
+async function onProfileContextMenu(profile: Profile) {
+  profileStore.selectProfile(profile.id);
+  menuProfile = profile;
+  const { menu, items } = await buildContextMenu();
+  // The language may have changed since the menu was built.
+  await Promise.all(
+    menuActions.flatMap((a, i) => {
+      const item = items[i];
+      return a && item ? [item.setText(a.text()), item.setEnabled(a.enabled())] : [];
+    }),
+  );
+  await menu.popup();
+}
+
 // --- Import / export ---
 const exchange = ref<{ mode: 'import' | 'export'; profiles: Profile[]; onlyGroup?: string } | null>(null);
 const notice = ref<string | null>(null);
@@ -247,6 +315,8 @@ async function onExchangeConfirm(list: Profile[]) {
               class="profile-item"
               :class="{ active: profileStore.selectedId === profile.id }"
               @click="onSelectProfile(profile.id)"
+              @dblclick="profileStore.requestConnect(profile.id)"
+              @contextmenu.prevent="onProfileContextMenu(profile)"
             >
               <button type="button" class="profile-info" :aria-pressed="profileStore.selectedId === profile.id">
                 <span class="profile-name">{{ profile.name }}</span>
@@ -255,7 +325,7 @@ async function onExchangeConfirm(list: Profile[]) {
                   <span v-for="tag in profile.tags" :key="tag" class="tag">{{ tag }}</span>
                 </span>
               </button>
-              <div class="profile-actions">
+              <div class="profile-actions" @dblclick.stop>
                 <button
                   class="btn-icon"
                   :title="t.sidebar.edit"
@@ -290,6 +360,8 @@ async function onExchangeConfirm(list: Profile[]) {
           class="profile-item"
           :class="{ active: profileStore.selectedId === profile.id }"
           @click="onSelectProfile(profile.id)"
+          @dblclick="profileStore.requestConnect(profile.id)"
+          @contextmenu.prevent="onProfileContextMenu(profile)"
         >
           <button type="button" class="profile-info" :aria-pressed="profileStore.selectedId === profile.id">
             <span class="profile-name">{{ profile.name }}</span>
@@ -298,7 +370,7 @@ async function onExchangeConfirm(list: Profile[]) {
               <span v-for="tag in profile.tags" :key="tag" class="tag">{{ tag }}</span>
             </span>
           </button>
-          <div class="profile-actions">
+          <div class="profile-actions" @dblclick.stop>
             <button
               class="btn-icon"
               :title="t.sidebar.edit"

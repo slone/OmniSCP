@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useProfilesStore } from '../stores/profiles';
 import { useConnectionStore } from '../stores/connection';
 import { useLogStore } from '../stores/logs';
 import PasswordDialog from './PasswordDialog.vue';
 import HostKeyDialog from './HostKeyDialog.vue';
+import SwitchConnectionDialog from './SwitchConnectionDialog.vue';
 import SyncDialog from './sync/SyncDialog.vue';
 import SettingsDialog from './SettingsDialog.vue';
 import { useLocalFilesStore } from '../stores/localFiles';
 import { isBackendError } from '../utils/errors';
 import { useFileActionsStore } from '../stores/fileActions';
+import { useTransfersStore } from '../stores/transfers';
+import { useEditsStore } from '../stores/edits';
 import type { Profile } from '../types';
 import { t } from '../i18n';
 
@@ -18,6 +21,8 @@ const connectionStore = useConnectionStore();
 const logStore = useLogStore();
 const actions = useFileActionsStore();
 const localFiles = useLocalFilesStore();
+const transfers = useTransfersStore();
+const edits = useEditsStore();
 
 const showSync = ref(false);
 const showSettings = ref(false);
@@ -81,9 +86,47 @@ function onHostKeyCancel() {
   logStore.addLog('Info', t.connection.log, t.connection.cancelled, t.connection.hostKeyRefused);
 }
 
-async function onConnect() {
+/// While connected, another profile can be chosen: the user is asked to close the session first.
+const canConnect = computed(() => {
+  const profile = profileStore.selectedProfile;
+  return (
+    !!profile &&
+    !connectionStore.connecting &&
+    !hostKeyPrompt.value &&
+    !(connectionStore.connected && connectionStore.profileId === profile.id)
+  );
+});
+
+// A double-click or the right-click menu in the profile list.
+watch(() => profileStore.connectRequest, () => {
+  if (canConnect.value && !showPasswordDialog.value && !switchPrompt.value) onConnect();
+});
+
+/// The profile to connect to once the current session is closed.
+const switchPrompt = ref<Profile | null>(null);
+
+async function onSwitchConfirm() {
+  const profile = switchPrompt.value;
+  switchPrompt.value = null;
+  if (!profile) return;
+  await connectionStore.disconnect();
+  profileStore.selectProfile(profile.id);
+  startConnect(profile);
+}
+
+function onSwitchKeep() {
+  switchPrompt.value = null;
+  logStore.addLog('Info', t.connection.log, t.connection.cancelled, t.connection.switchKept);
+}
+
+function onConnect() {
   const profile = profileStore.selectedProfile;
   if (!profile) return;
+  if (connectionStore.connected) switchPrompt.value = profile;
+  else startConnect(profile);
+}
+
+function startConnect(profile: Profile) {
 
   // A saved password is read by the backend while connecting, not checked
   // first: each keychain read may ask the user's permission.
@@ -116,7 +159,7 @@ function onDisconnect() {
     <div class="toolbar-group">
       <button
         class="toolbar-btn"
-        :disabled="!profileStore.selectedProfile || connectionStore.connected || connectionStore.connecting || !!hostKeyPrompt"
+        :disabled="!canConnect"
         @click="onConnect"
       >
         <span class="icon" aria-hidden="true">&#9889;</span>
@@ -248,6 +291,16 @@ function onDisconnect() {
     :remember-default="profileStore.selectedProfile?.save_password ?? false"
     @submit="onPasswordSubmit"
     @cancel="onPasswordCancel"
+  />
+
+  <SwitchConnectionDialog
+    v-if="switchPrompt"
+    :current="connectionStore.profileName ?? ''"
+    :next="switchPrompt.name"
+    :transfers="transfers.active.length"
+    :edits="edits.files.length"
+    @switch="onSwitchConfirm"
+    @keep="onSwitchKeep"
   />
 
   <HostKeyDialog
